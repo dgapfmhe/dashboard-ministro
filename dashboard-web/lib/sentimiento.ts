@@ -199,3 +199,49 @@ export function tramosSinDatos(serie: { fecha: string; n: number }[]): [string, 
 }
 export const ISSUE_NUEVA_CATEGORIA =
   'https://github.com/dgapfmhe/dashboard-ministro/issues/new?template=nueva_categoria.yml'
+
+/* ─── Descarga de la serie seleccionada (Excel) ──────────────────────── */
+export async function descargarSerieSentimiento(o: {
+  isec: PuntoISEC[]; lat: Latente[]; mk: { fecha: string; p_estres: number }[]
+  freq: Freq; cat: string; nombreCat: string; uni: Universo; modelo: string; pesos: Pesos
+}): Promise<void> {
+  const XLSX = await import('xlsx')
+  const L = new Map(o.lat.map(l => [l.fecha.slice(0, 10), l]))
+  const M = new Map(o.mk.map(m => [m.fecha.slice(0, 10), m.p_estres]))
+  const num = (x: number | null | undefined) => (x == null || !isFinite(x) ? null : x)
+  const filas = o.isec.map(p => {
+    const l = L.get(p.fecha)
+    return {
+      fecha: p.fecha, noticias: p.n, positivas: p.pos, neutras: p.neu, negativas: p.neg,
+      SPS: num(p.sps), lnATM: num(p.lnatm), IDM: num(p.idm), VS: num(p.vs), ISEC: num(p.isec),
+      ISEP_filtrado: num(l?.filtrado), ISEP_filtrado_ee: num(l?.filtrado_se),
+      ISEP_suavizado: num(l?.suavizado), ISEP_suavizado_ee: num(l?.suavizado_se),
+      P_estres: num(M.get(p.fecha)),
+    }
+  })
+  const wb = XLSX.utils.book_new()
+  const ws = XLSX.utils.json_to_sheet(filas)
+  ws['!cols'] = [{ wch: 11 }, ...Array(14).fill({ wch: 13 })]
+  XLSX.utils.book_append_sheet(wb, ws, `serie_${o.freq}`)
+  const meta = [
+    ['Serie de sentimiento de prensa — Dashboard Macro DGAPF'],
+    ['Generado', new Date().toLocaleString('es-DO')],
+    ['Categoría', `${o.nombreCat} (${o.cat})`],
+    ['Frecuencia', NOMBRE_FREQ[o.freq]],
+    ['Universo', o.uni === 'query' ? 'Búsqueda (set del paper)' : 'Amplio (+ palabras clave)'],
+    ['Modelo de sentimiento', o.modelo],
+    ['Pesos ISEC (SPS, lnATM, IDM, VS)', `${o.pesos.sps}, ${o.pesos.atm}, ${o.pesos.idm}, ${o.pesos.vs}`],
+    [],
+    ['SPS', 'polaridad media de las noticias del período (con ruido)'],
+    ['ISEC', 'w1·SPS + w2·ln(ATM)·sign(SPS) + w3·IDM·(−sign(SPS)) + w4·VS'],
+    ['ISEP_filtrado', 'nivel latente del SPS con filtro de Kalman (tiempo real); _ee = error estándar'],
+    ['ISEP_suavizado', 'nivel latente con toda la muestra (histórico)'],
+    ['P_estres', 'probabilidad de régimen de estrés (Markov), solo semanal/mensual de GEN y TODO'],
+    [],
+    ['Más datos', 'El Excel completo del encabezado trae todas las categorías y el pronóstico de inflación con 15/30 días.'],
+  ]
+  const wm = XLSX.utils.aoa_to_sheet(meta)
+  wm['!cols'] = [{ wch: 34 }, { wch: 90 }]
+  XLSX.utils.book_append_sheet(wb, wm, 'leeme')
+  XLSX.writeFile(wb, `sentimiento_${o.cat}_${o.freq}_${o.uni}_${new Date().toISOString().slice(0, 10)}.xlsx`)
+}

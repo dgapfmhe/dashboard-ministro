@@ -11,7 +11,7 @@ import {
   type Freq, type Universo, type Categoria, type Modelo, type Agregado, type Latente,
   type LatenteParam, type Noticia, type Pesos,
   fetchCategorias, fetchModelos, fetchAgregado, fetchLatente, fetchLatenteParams,
-  fetchMarkov, fetchNoticias, calcularISEC, desdeDefecto, PESOS_BASE, NOMBRE_FREQ,
+  fetchMarkov, fetchNoticias, calcularISEC, desdeDefecto, PESOS_BASE, NOMBRE_FREQ, descargarSerieSentimiento,
   ISSUE_NUEVA_CATEGORIA, rejilla, fechaLarga, tramosSinDatos,
 } from '@/lib/sentimiento'
 
@@ -140,8 +140,22 @@ export default function Sentimiento() {
         <Ctrl label="ISEP">
           <Seg opts={[['filtrado', 'Filtrado (tiempo real)'], ['suavizado', 'Suavizado (histórico)']]} val={variante} on={v => setVariante(v as 'filtrado' | 'suavizado')} />
         </Ctrl>
+        <div className="ml-auto flex items-end gap-2">
+          <button
+            disabled={loading || !isec.length}
+            onClick={() => descargarSerieSentimiento({ isec, lat, mk, freq, cat, nombreCat: nombreCat(cat), uni, modelo, pesos })}
+            title="Serie completa (toda la historia) de la categoría, frecuencia, universo y modelo elegidos, con el ISEC según los pesos actuales"
+            className="px-3 py-1.5 rounded-md border border-[#1B3A5C] text-[#1B3A5C] hover:bg-[#EEF0F4] disabled:opacity-40">
+            ⬇ Descargar serie (Excel)
+          </button>
+          <a href="/dashboard_completo.xlsx" download
+             title="Excel completo: todas las categorías (mensual), GEN/TODO semanal y diario, y el pronóstico de inflación con 15 y 30 días de sentimiento"
+             className="px-3 py-1.5 rounded-md border border-[#D1D9E0] text-[#4A5568] hover:bg-[#F7F8FA]">
+            Todas las series + pronóstico 15/30
+          </a>
+        </div>
         <a href={ISSUE_NUEVA_CATEGORIA} target="_blank" rel="noreferrer"
-           className="ml-auto px-3 py-1.5 rounded-md bg-[#1B3A5C] text-white hover:bg-[#2D6A9F]">
+           className="px-3 py-1.5 rounded-md bg-[#1B3A5C] text-white hover:bg-[#2D6A9F]">
           + Agregar categoría
         </a>
       </div>

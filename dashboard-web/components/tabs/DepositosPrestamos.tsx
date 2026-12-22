@@ -9,14 +9,22 @@ import ComboChartDual from '@/components/charts/ComboChartDual'
 import type { SeriesMap } from '@/types'
 import { C } from '@/lib/colors'
 
-const SECTOR_IDS = ['prest_agr','prest_ind','prest_con','prest_com','prest_viv','prest_tar','prest_cons']
+/* Préstamos por destino (BCRD, sistema financiero completo). Mismo set de sectores
+   en las tres monedas: prest_<s> (MN), prest_me_<s> (ME, en MM RD$), prest_cs_<s> (MN+ME). */
+const SECTORES = ['agr', 'ind', 'ele', 'con', 'com', 'hot', 'viv', 'tar', 'cons'] as const
 const SECTOR_LABELS: Record<string, string> = {
-  prest_agr: 'Agricultura', prest_ind: 'Industria', prest_con: 'Construcción',
-  prest_com: 'Comercio', prest_viv: 'Vivienda', prest_tar: 'Tarjetas', prest_cons: 'Consumo',
+  agr: 'Agricultura', ind: 'Industria', ele: 'Electricidad', con: 'Construcción', com: 'Comercio',
+  hot: 'Hoteles y rest.', viv: 'Vivienda', tar: 'Tarjetas', cons: 'Consumo (sin tarjetas)',
 }
-const SECTOR_COLORS = [C.blue, C.red, C.lightBlue, C.gray, C.amber, C.green, C.purple]
+const SECTOR_COLORS = [C.blue, C.red, C.teal, C.lightBlue, C.gray, C.orange, C.amber, C.green, C.purple]
+type Moneda = 'mn' | 'me' | 'cs'
+const PREFIJO: Record<Moneda, string> = { mn: 'prest_', me: 'prest_me_', cs: 'prest_cs_' }
+const MONEDA_LABEL: Record<Moneda, string> = { mn: 'Moneda nacional', me: 'Moneda extranjera', cs: 'Total (MN + ME)' }
+const MONEDA_CORTO: Record<Moneda, string> = { mn: 'MN', me: 'ME', cs: 'MN+ME' }
+const idSector = (m: Moneda, s: string) => `${PREFIJO[m]}${s}`
+const SECTOR_IDS = (['mn', 'me', 'cs'] as Moneda[]).flatMap(m => ['tot', ...SECTORES].map(s => idSector(m, s)))
 
-const ALL_IDS = ['bmr_rd', 'prest_tot', 'sm_bcrd_vc', 'ipc_rd', ...SECTOR_IDS,
+const ALL_IDS = ['bmr_rd', 'sm_bcrd_vc', 'ipc_rd', ...SECTOR_IDS,
   // OSD (mensual)
   'prest_tot_osd', 'prest_mn_osd', 'prest_me_usd_osd',
   'dep_sp_osd', 'aen_osd_act', 'aen_osd_pas', 'tc_fin_mes_osd']
@@ -32,7 +40,8 @@ const NOTE_BMA = 'Nota: se usa Base Monetaria Restringida (BMR) disponible. Base
 export default function DepositosPrestamos() {
   const [series, setSeries] = useState<SeriesMap>({})
   const [loading, setLoading] = useState(true)
-  const [selectedSectors, setSelectedSectors] = useState<string[]>(SECTOR_IDS)
+  const [selectedSectors, setSelectedSectors] = useState<string[]>([...SECTORES])
+  const [moneda, setMoneda] = useState<Moneda>('mn')
   const [montosView, setMontosView] = useState<'nivel' | 'yoy'>('nivel')
   const today = new Date().toISOString().slice(0, 7)
 
@@ -61,33 +70,63 @@ export default function DepositosPrestamos() {
     }))
   }, [bmrData, bmrYoY])
 
-  /* Préstamos totales */
-  const prestData = series.prest_tot ?? []
-  const prestYoY = useMemo(() => yoyGrowth(prestData), [prestData])
-  const prestMA = useMemo(() => movingAverage(prestYoY, 12), [prestYoY])
-  const prestMerged = useMemo(
-    () => prestYoY.map((d, i) => ({ fecha: d.fecha.slice(0, 7), yoy: d.valor, ma12: prestMA[i]?.valor ?? null })),
-    [prestYoY, prestMA])
+  /* Préstamos totales: crecimiento interanual por moneda */
+  const prestMerged = useMemo(() => {
+    const yo = (id: string) => yoyGrowth((series[id] ?? []).filter(d => isFinite(d.valor)))
+    const mn = yo('prest_tot'), me = yo('prest_me_tot'), cs = yo('prest_cs_tot')
+    const ma = movingAverage(cs, 12)
+    const m: Record<string, Record<string, number | string>> = {}
+    const put = (arr: { fecha: string; valor: number }[], k: string) => {
+      for (const d of arr) { const f = d.fecha.slice(0, 7); (m[f] ??= { fecha: f })[k] = d.valor }
+    }
+    put(mn, 'mn'); put(me, 'me'); put(cs, 'cs'); put(ma, 'ma12')
+    return Object.values(m).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))
+  }, [series])
+
+  /* Préstamos en ME: nivel (MM RD$) y % de la cartera total al sector privado */
+  const meParticipacion = useMemo(() => {
+    const tot: Record<string, number> = {}
+    for (const d of series.prest_cs_tot ?? []) if (isFinite(d.valor)) tot[d.fecha.slice(0, 7)] = d.valor
+    return (series.prest_me_tot ?? []).filter(d => isFinite(d.valor)).map(d => {
+      const f = d.fecha.slice(0, 7), t = tot[f]
+      return t ? { fecha: f, me: d.valor, pct: Math.round((d.valor / t) * 10000) / 100 } : null
+    }).filter((d): d is { fecha: string; me: number; pct: number } => d != null)
+  }, [series])
 
   /* Valores en circulación */
   const vcData = series.sm_bcrd_vc ?? []
 
-  /* Sector breakdown */
+  /* Sector breakdown: % de la cartera total de la moneda elegida (fila "Sector privado") */
   const sectorPct = useMemo(() => {
-    const dates = [...new Set(SECTOR_IDS.flatMap(id => (series[id] ?? []).map(d => d.fecha)))].sort()
-    return dates.map(fecha => {
-      const total = SECTOR_IDS.reduce((s, id) => {
-        const pt = series[id]?.find(d => d.fecha === fecha)
-        return s + (pt?.valor ?? 0)
-      }, 0)
+    const tot: Record<string, number> = {}
+    for (const d of series[idSector(moneda, 'tot')] ?? []) if (isFinite(d.valor)) tot[d.fecha] = d.valor
+    const porSector = SECTORES.map(s => {
+      const m: Record<string, number> = {}
+      for (const d of series[idSector(moneda, s)] ?? []) if (isFinite(d.valor)) m[d.fecha] = d.valor
+      return m
+    })
+    return Object.keys(tot).sort().map(fecha => {
       const row: Record<string, number | string> = { fecha: fecha.slice(0, 7) }
-      for (const id of SECTOR_IDS) {
-        const pt = series[id]?.find(d => d.fecha === fecha)
-        row[id] = total > 0 ? Math.round(((pt?.valor ?? 0) / total) * 1000) / 10 : 0
-      }
+      SECTORES.forEach((s, i) => {
+        const v = porSector[i][fecha]
+        if (v != null && tot[fecha] > 0) row[s] = Math.round((v / tot[fecha]) * 1000) / 10
+      })
       return row
     })
-  }, [series])
+  }, [series, moneda])
+
+  const selectorMoneda = (
+    <div className="flex items-center gap-2 mb-2">
+      <span className="text-[10px] uppercase tracking-wider font-semibold text-[#6B7280]">Moneda:</span>
+      {(['mn', 'me', 'cs'] as Moneda[]).map(m => (
+        <button key={m} onClick={() => setMoneda(m)}
+          className={[
+            'text-[10px] px-2 py-0.5 rounded border transition-colors',
+            moneda === m ? 'bg-[#1B3A5C] text-white border-[#1B3A5C]' : 'border-[#D1D9E0] text-[#6B7280] hover:bg-[#EEF0F4]',
+          ].join(' ')}>{MONEDA_LABEL[m]}</button>
+      ))}
+    </div>
+  )
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -111,16 +150,18 @@ export default function DepositosPrestamos() {
 
       {/* G6 Crecimiento nominal préstamos + MA12 */}
       <ChartWrapper
-        lastValue={(() => { const l = ultimaObs(series.prest_tot); return l ? { label: 'Prest. Total', value: l.valor, fecha: xFmtMonth(l.fecha.slice(0,7)), unit: 'MM RD$', valueFormatter: v => `${(v/1000).toFixed(1)}B` } : undefined })()}
-        title="Crecimiento Interanual — Préstamos al Sector Privado (MN)"
-        subtitle="Saldo total prest_tot (Sector Privado en Moneda Nacional, BCRD) · % YoY y MA12"
+        lastValue={(() => { const l = ultimaObs(series.prest_cs_tot); return l ? { label: 'Prest. MN+ME', value: l.valor, fecha: xFmtMonth(l.fecha.slice(0,7)), unit: 'MM RD$', valueFormatter: v => `${(v/1000).toFixed(1)}B` } : undefined })()}
+        title="Crecimiento Interanual — Préstamos al Sector Privado"
+        subtitle="Moneda nacional, moneda extranjera (valorada en RD$) y total · % YoY · sistema financiero (BCRD)"
         from={rPrest[0]} to={rPrest[1]} isLoading={loading} onRangeChange={onRPrest}
         downloadName="prestamos-crecimiento">
         <LineChartSimple
-          data={prestMerged.filter(d => d.fecha >= rPrest[0] && d.fecha <= rPrest[1])}
+          data={prestMerged.filter(d => String(d.fecha) >= rPrest[0] && String(d.fecha) <= rPrest[1])}
           series={[
-            { key: 'yoy', label: 'Crecimiento interanual', color: C.blue },
-            { key: 'ma12', label: 'Media móvil 12m', color: C.red, dashed: true, strokeWidth: 1.5 },
+            { key: 'cs', label: 'Total (MN + ME)', color: C.blue, strokeWidth: 2.5 },
+            { key: 'mn', label: 'Moneda nacional', color: C.lightBlue },
+            { key: 'me', label: 'Moneda extranjera (en RD$)', color: C.amber },
+            { key: 'ma12', label: 'Media móvil 12m (total)', color: C.red, dashed: true, strokeWidth: 1.5 },
           ]}
           unit="%" yFormatter={v => `${v.toFixed(1)}%`} refLine={0}
         />
@@ -137,6 +178,23 @@ export default function DepositosPrestamos() {
           yFormatter={v => `${(v/1000).toFixed(0)}B`}
           xFormatter={xFmtMonth}
           label="Valores en circulación" />
+      </ChartWrapper>
+
+      {/* Préstamos en ME al sector privado (préstamos por destino) */}
+      <ChartWrapper
+        lastValue={(() => { const l = ultimaObs(series.prest_me_tot); return l ? { label: 'Prest. ME', value: l.valor, fecha: xFmtMonth(l.fecha.slice(0,7)), unit: 'MM RD$', valueFormatter: v => `${(v/1000).toFixed(1)}B` } : undefined })()}
+        title="Préstamos al Sector Privado en Moneda Extranjera"
+        subtitle="Saldo en MM RD$ (barras) y % de la cartera total al sector privado MN+ME (línea) — préstamos por destino BCRD"
+        from={rDep[0]} to={rDep[1]} isLoading={loading} onRangeChange={onRDep}
+        downloadName="prestamos-me-sector-privado">
+        <ComboChartDual
+          data={meParticipacion.filter(d => d.fecha >= rDep[0] && d.fecha <= rDep[1])}
+          barKey="me" barLabel="Préstamos ME (MM RD$)" barColor={C.amber}
+          lineKey="pct" lineLabel="% de la cartera total" lineColor={C.blue}
+          yLeftFormatter={v => `${(v/1000).toFixed(0)}B`}
+          yRightFormatter={v => `${v?.toFixed(1) ?? '—'}%`}
+          xFormatter={xFmtMonth}
+        />
       </ChartWrapper>
 
       {/* G1 Préstamos en ME — Monto y % del total (OSD) */}
@@ -233,12 +291,13 @@ export default function DepositosPrestamos() {
       </ChartWrapper>
 
       {/* G18 Préstamos por sector — % cartera */}
-      <ChartWrapper title="Composición Cartera Préstamos por Sector (Sector Privado, MN)"
-        subtitle="% del total de préstamos al sector privado en MN — Seleccionar sectores"
+      <ChartWrapper title={`Composición Cartera Préstamos por Sector (Sector Privado, ${MONEDA_CORTO[moneda]})`}
+        subtitle={`% del total de préstamos al sector privado en ${MONEDA_LABEL[moneda].toLowerCase()} — Seleccionar moneda y sectores`}
         from={rSec[0]} to={rSec[1]} isLoading={loading} onRangeChange={onRSec}
-        downloadName="prestamos-por-sector" fullWidth>
+        downloadName={`prestamos-por-sector-${moneda}`} fullWidth>
+        {selectorMoneda}
         <div className="flex flex-wrap gap-2 mb-3">
-          {SECTOR_IDS.map((id, i) => (
+          {SECTORES.map((id, i) => (
             <button key={id}
               onClick={() => setSelectedSectors(prev =>
                 prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
@@ -256,7 +315,7 @@ export default function DepositosPrestamos() {
           <LineChartSimple
             data={sectorPct.filter(d => (d.fecha as string) >= rSec[0] && (d.fecha as string) <= rSec[1])}
             series={selectedSectors.map((id, i) => ({
-              key: id, label: SECTOR_LABELS[id], color: SECTOR_COLORS[SECTOR_IDS.indexOf(id)],
+              key: id, label: SECTOR_LABELS[id], color: SECTOR_COLORS[(SECTORES as readonly string[]).indexOf(id)],
             }))}
             unit="%" yFormatter={v => `${v.toFixed(1)}%`}
           />
@@ -264,12 +323,13 @@ export default function DepositosPrestamos() {
       </ChartWrapper>
 
       {/* G18b — Montos / YoY por sector */}
-      <ChartWrapper title="Préstamos por Sector — Montos (Sector Privado, MN)"
+      <ChartWrapper title={`Préstamos por Sector — Montos (Sector Privado, ${MONEDA_CORTO[moneda]})`}
         subtitle={montosView === 'nivel'
-          ? 'Saldo en MM RD$ · Sector Privado en Moneda Nacional · Seleccionar sectores arriba'
-          : 'Crecimiento interanual % · Sector Privado en MN · Seleccionar sectores arriba'}
+          ? `Saldo en MM RD$ · ${MONEDA_LABEL[moneda]}${moneda === 'me' ? ' (valorada en RD$)' : ''} · Seleccionar sectores arriba`
+          : `Crecimiento interanual % · ${MONEDA_LABEL[moneda]} · Seleccionar sectores arriba`}
         from={rSec[0]} to={rSec[1]} onRangeChange={onRSec}
-        isLoading={loading} downloadName={`prestamos-sectores-${montosView}`} fullWidth>
+        isLoading={loading} downloadName={`prestamos-sectores-${moneda}-${montosView}`} fullWidth>
+        {selectorMoneda}
         <div className="flex items-center gap-2 mb-2 -mt-1">
           <span className="text-[10px] uppercase tracking-wider font-semibold text-[#6B7280]">Vista:</span>
           {([
@@ -290,16 +350,16 @@ export default function DepositosPrestamos() {
             data={(() => {
               // Apply YoY transform per series if needed, then merge.
               const seriesData = Object.fromEntries(
-                SECTOR_IDS.map(id => {
-                  const raw = (series[id] ?? []).filter(d => isFinite(d.valor))
+                SECTORES.map(s => {
+                  const raw = (series[idSector(moneda, s)] ?? []).filter(d => isFinite(d.valor))
                   const trans = montosView === 'yoy' ? yoyGrowth(raw) : raw
-                  return [id, trans]
+                  return [s, trans]
                 })
               )
               return filterMergedByRange(merge(seriesData, selectedSectors), rSec[0], rSec[1])
             })()}
             series={selectedSectors.map((id) => ({
-              key: id, label: SECTOR_LABELS[id], color: SECTOR_COLORS[SECTOR_IDS.indexOf(id)],
+              key: id, label: SECTOR_LABELS[id], color: SECTOR_COLORS[(SECTORES as readonly string[]).indexOf(id)],
             }))}
             unit={montosView === 'yoy' ? '%' : 'MM RD$'}
             yFormatter={montosView === 'yoy'

@@ -1044,20 +1044,29 @@ def parser_ti_pasiva(path: Path) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Parser: Crédito por sector (formato transpuesto)
-# Row 7: col 0 = "SECTOR 4,5,6,8", cols 1+ = Timestamps (fechas mensuales)
-# Rows 10+: sector rows (sectors in rows, dates in columns)
+# Parser: Crédito por destino y moneda (formato transpuesto)
+# El archivo trae 3 bloques apilados, cada uno con secciones M/N, M/E y CONSOLIDADO:
+#   1) "SECTOR 4,5,6,8" (filas ~7-62)   → sistema financiero completo  ← el que usamos
+#   2) "SECTOR 4,5"                      → solo bancos múltiples
+#   3) "SECTOR 4,5,6,8" (2.º)            → otros intermediarios financieros
+# Antes se buscaban palabras clave en TODO el archivo y, al deduplicar, ganaba la
+# última coincidencia (bloque 3). Ahora se lee solo el bloque 1 y se separa por moneda.
+# Valores en millones de RD$ (también la sección M/E).
 # ---------------------------------------------------------------------------
-_CREDITO_MAP: list[tuple[str, str]] = [
-    ("sector privado m/n",                  "prest_tot"),
-    ("agricultura, silvicultura y pesca",   "prest_agr"),
-    ("industrias manufactureras",           "prest_ind"),
-    ("construcci",                          "prest_con"),
-    ("comercio al por mayor",               "prest_com"),
-    ("adquisici",                           "prest_viv"),
-    ("tarjetas de cr",                      "prest_tar"),
-    ("otros pr",                            "prest_cons"),
+# (palabra clave en minúsculas, sufijo del id)  — el orden importa: "otros pr" antes que "consumo"
+_CREDITO_SECTORES: list[tuple[str, str]] = [
+    ("agricultura, silvicultura y pesca", "agr"),
+    ("industrias manufactureras",         "ind"),
+    ("electricidad, gas y agua",          "ele"),
+    ("construcci",                        "con"),
+    ("comercio al por mayor",             "com"),
+    ("hoteles y restaurantes",            "hot"),
+    ("adquisici",                         "viv"),
+    ("tarjetas de cr",                    "tar"),
+    ("otros pr",                          "cons"),   # otros préstamos de consumo (sin tarjetas)
 ]
+# prefijo del id por sección de moneda
+_CREDITO_SECCION = {"m/n": "prest_", "m/e": "prest_me_", "(consolidado)": "prest_cs_"}
 
 
 def parser_credito_sect(path: Path) -> pd.DataFrame:
@@ -1100,29 +1109,45 @@ def parser_credito_sect(path: Path) -> pd.DataFrame:
     if n_prelim > 0:
         log.info("Crédito sector: %d fechas preliminares (con *) procesadas", n_prelim)
 
-    # Find sector rows by keyword
-    frames: list[pd.DataFrame] = []
+    filas: list[dict] = []
+    prefijo: str | None = None
+    vistos: set[str] = set()
     for i in range(header_row + 1, len(raw)):
         label = str(raw.iloc[i, 0]).strip().lower()
-        var_id: str | None = None
-        for kw, vid in _CREDITO_MAP:
-            if kw in label:
-                var_id = vid
-                break
-        if var_id is None:
+        # fin del bloque 1 (nota de unidades o el título del bloque siguiente)
+        if label.startswith("en millones") or label.startswith("estad"):
+            break
+        if label.startswith("sector privado"):
+            prefijo = next((p for k, p in _CREDITO_SECCION.items() if k in label), None)
+            if prefijo is None:
+                continue
+            ids = [(f"{prefijo}tot", i)]
+        elif prefijo is not None:
+            suf = next((s for kw, s in _CREDITO_SECTORES if kw in label), None)
+            if suf is None:
+                continue
+            ids = [(f"{prefijo}{suf}", i)]
+        else:
             continue
-        filas = []
-        for j, dt in date_cols.items():
-            valor = pd.to_numeric(raw.iloc[i, j], errors="coerce")
-            if not pd.isna(valor):
-                filas.append({"variable_id": var_id, "fecha": dt, "valor": float(valor)})
-        if filas:
-            frames.append(pd.DataFrame(filas))
+        for var_id, fila in ids:
+            if var_id in vistos:
+                continue
+            vistos.add(var_id)
+            for j, dt in date_cols.items():
+                valor = pd.to_numeric(raw.iloc[fila, j], errors="coerce")
+                if not pd.isna(valor):
+                    filas.append({"variable_id": var_id, "fecha": dt, "valor": float(valor)})
 
-    if not frames:
+    if not filas:
         log.warning("Crédito sector: 0 filas extraídas")
         return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True).sort_values(["variable_id", "fecha"]).reset_index(drop=True)
+    df = pd.DataFrame(filas)
+    # alias histórico del script R: crédito al sector privado en M/N
+    alias = df[df["variable_id"] == "prest_tot"].assign(variable_id="pvcred_nc_rd")
+    df = pd.concat([df, alias], ignore_index=True)
+    df = df.drop_duplicates(subset=["variable_id", "fecha"], keep="last")
+    log.info("Crédito sector: %d filas · %d series (MN, ME y consolidado)", len(df), df["variable_id"].nunique())
+    return df.sort_values(["variable_id", "fecha"]).reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------

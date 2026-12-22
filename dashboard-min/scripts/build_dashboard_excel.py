@@ -464,6 +464,19 @@ def build_readme(wb: Workbook, fecha_corte: str, n_vars: int, n_filas: int):
         ("tab_dep_remunerados    — Depósitos Remunerados CP", False),
         ("tab_sector_electrico   — Sector Eléctrico", False),
         ("", False),
+        ("PRÉSTAMOS POR DESTINO Y MONEDA (BCRD, sistema financiero completo, MM RD$)", True),
+        ("prest_<sector>     — moneda nacional (MN)", False),
+        ("prest_me_<sector>  — moneda extranjera (ME), valorada en RD$ por el BCRD", False),
+        ("prest_cs_<sector>  — consolidado MN + ME", False),
+        ("sectores: tot (total sector privado), agr, ind, ele, con, com, hot, viv, tar, cons (otros consumo)", False),
+        ("", False),
+        ("SENTIMIENTO DE PRENSA (universo 'query', modelo principal)", True),
+        ("sent_mensual          — ISEP, ISEC, SPS y n por categoría (TODO, GEN y sectores)", False),
+        ("sent_semanal / sent_diaria — General (GEN) y Todas (TODO)", False),
+        ("sent_15_30            — sentimiento del mes con 15 días vs mes completo", False),
+        ("pron_inflacion_15_30  — pronóstico de la inflación del mes con 15 y 30 días de sentimiento", False),
+        ("  ISEC = 0,7·SPS + 0,1·lnATM + 0,1·IDM + 0,1·VS (pesos base) · ISEP = filtro de Kalman del SPS", False),
+        ("", False),
         ("FÓRMULAS DE VARIABLES DERIVADAS (ver hoja 'formulas')", True),
         ("  TCR  = (TCN_venta_m/1.358727436) x (CPI_USA/218.076x100) / IPC_RD", False),
         ("  RIN%PIB  = RIN / (PIB_4Q_trailing / TCN_promedio) x 100", False),
@@ -589,9 +602,9 @@ TAB_SPECS = [
         "charts": [
             {"kind": "bar",  "title": "Base Monetaria Restringida (MM RD$)",
              "freq": "mensual", "var": "bmr_rd", "anchor": "A2"},
-            {"kind": "line", "title": "Préstamos por Sector (saldos)",
-             "freq": "mensual", "vars": ["prest_agr", "prest_ind", "prest_con",
-                                          "prest_com", "prest_viv", "prest_cons", "prest_tar"],
+            {"kind": "line", "title": "Préstamos por Sector — Moneda Nacional (MM RD$)",
+             "freq": "mensual", "vars": ["prest_agr", "prest_ind", "prest_ele", "prest_con", "prest_com",
+                                          "prest_hot", "prest_viv", "prest_cons", "prest_tar"],
              "anchor": "L2"},
             {"kind": "bar",  "title": "Préstamos en ME (MM US$)",
              "freq": "mensual", "var": "prest_me_usd_osd", "anchor": "A22"},
@@ -599,6 +612,13 @@ TAB_SPECS = [
              "freq": "mensual", "vars": ["aen_osd_act", "aen_osd_pas"], "anchor": "L22"},
             {"kind": "bar",  "title": "Depósitos del Gobierno (OSD, MM RD$)",
              "freq": "mensual", "var": "dep_sp_osd", "anchor": "A42"},
+            {"kind": "line", "title": "Préstamos por Sector — Moneda Extranjera (MM RD$)",
+             "freq": "mensual", "vars": ["prest_me_agr", "prest_me_ind", "prest_me_ele", "prest_me_con",
+                                          "prest_me_com", "prest_me_hot", "prest_me_viv", "prest_me_cons",
+                                          "prest_me_tar"],
+             "anchor": "L42"},
+            {"kind": "line", "title": "Préstamos al Sector Privado — MN, ME y total (MM RD$)",
+             "freq": "mensual", "vars": ["prest_tot", "prest_me_tot", "prest_cs_tot"], "anchor": "A62"},
         ],
     },
     {
@@ -713,6 +733,14 @@ def main():
 
     # 5. Hoja de fórmulas
     build_formulas(wb)
+
+    # 6. Sentimiento + pronóstico de inflación con 15/30 días (si falla, el Excel sale igual)
+    try:
+        from excel_sentimiento import agregar_hojas_sentimiento
+        s = get_settings()
+        agregar_hojas_sentimiento(wb, create_client(s.supabase_url, s.supabase_service_key))
+    except Exception as e:  # noqa: BLE001
+        print(f"  [sentimiento] omitido: {type(e).__name__}: {e}")
 
     # Save
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
