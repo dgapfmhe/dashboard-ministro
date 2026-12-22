@@ -93,7 +93,7 @@ export const CATALOGO: FichaModelo[] = [
   {
     tipo: 'var', nombre: 'VAR(p)', familia: 'econometrico',
     ecuacion: 'Y(t) = c + Σ Aᵢ·Y(t−i) + B·D(t) + u(t),  Y = (y, exógenas)',
-    descripcion: 'Vector autorregresivo: objetivo y regresores se explican mutuamente con sus rezagos. Es el MODELO PRINCIPAL: VAR(2) de ISEC e inflación m/m de prediccionesIPC.ipynb (2 rezagos por AIC). Reporta estabilidad y causalidad de Granger.',
+    descripcion: 'Vector autorregresivo: objetivo y regresores se explican mutuamente con sus rezagos. Es el MODELO PRINCIPAL: VAR(2) de ISEP filtrado e inflación m/m (estructura de prediccionesIPC.ipynb, 2 rezagos por AIC). Reporta estabilidad y causalidad de Granger.',
     supuestos: 'Todas las series estacionarias; solo usa información rezagada (salvo en modo condicional).',
     cuando: 'Modelo de referencia del equipo; retroalimentación sentimiento ↔ macro y causalidad de Granger.',
     limites: 'En modo estándar no aprovecha el sentimiento del mes a pronosticar (actívalo con "Condicionar al sentimiento del mes"); muchos parámetros.', usaExog: 'Como endógenas',

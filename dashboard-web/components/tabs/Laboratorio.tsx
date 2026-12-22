@@ -38,7 +38,7 @@ type OtraExog = { id: string; nombre: string; transformacion: Transformacion; re
 let _uid = 0
 const nuevoId = (t: string) => `${t}_${++_uid}`
 
-/* Modelo n.º 1 (principal): VAR(2) de prediccionesIPC.ipynb — ISEC + inflación m/m, 2 rezagos (AIC) */
+/* Modelo n.º 1 (principal): VAR(2) de ISEP filtrado + inflación m/m (estructura de prediccionesIPC.ipynb, 2 rezagos) */
 export const ID_PRINCIPAL = 'var_ini'
 const MODELOS_INICIALES = [
   { ...specPorDefecto('var', ID_PRINCIPAL), p: '2', nombre: 'VAR(2) · modelo principal' },
@@ -75,7 +75,7 @@ export default function Laboratorio() {
   const [desde, setDesde] = useState('2017-01')
   const [interanual, setInteranual] = useState(true)
 
-  const [sentSel, setSentSel] = useState<Record<FuenteSent, boolean>>({ isec: true, isep: false, sps: false })
+  const [sentSel, setSentSel] = useState<Record<FuenteSent, boolean>>({ isec: false, isep: true, sps: false })   // principal: ISEP filtrado
   const [sentCat, setSentCat] = useState('GEN')
   const [sentUni, setSentUni] = useState<Universo>('query')
   const [sentRezago, setSentRezago] = useState(0)
@@ -783,7 +783,10 @@ function FichaAjustada({ m }: { m: ResultadoModelo }) {
 /* ─── Pronósticos oficiales + historial de aciertos ─────────────────── */
 function Oficiales({ datos }: { datos: { nowcast: PredOficial[]; vintages: PredOficial[]; metricas: PredMetrica[]; error: string | null } | null }) {
   if (!datos) return null
-  const specs = [...new Set(datos.nowcast.map(n => n.spec_id))]
+  // principal primero: inflación con ISEP filtrado, luego IMAE con ISEP; ISEC/SPS debajo como referencia
+  const prioridad = (s: string) => (s.endsWith('_isep') ? 0 : s.endsWith('_isec') ? 1 : 2) * 10 + (s.startsWith('ipc') ? 0 : 1)
+  const specs = [...new Set(datos.nowcast.map(n => n.spec_id))].sort((a, b) => prioridad(a) - prioridad(b) || a.localeCompare(b))
+  const ordenModelo = (id: string) => (id === 'var' ? 0 : id === 'rw' || id === 'ar' ? 2 : 1)
   return (
     <Tarjeta titulo="Pronósticos oficiales e historial de aciertos"
              sub="Emitidos a diario por GitHub Actions con especificaciones fijas (config/pronosticos.yaml). El primer pronóstico tras cerrar el mes queda congelado y se compara con el dato real cuando se publica.">
@@ -791,12 +794,16 @@ function Oficiales({ datos }: { datos: { nowcast: PredOficial[]; vintages: PredO
       {!datos.error && specs.length === 0 && <p className="text-[11px] text-[#9CA3AF]">Todavía no hay pronósticos oficiales: se emiten cuando el sentimiento tenga al menos 24 meses de historia puntuada.</p>}
       <div className="space-y-4">
         {specs.map(s => {
-          const now = datos.nowcast.filter(n => n.spec_id === s)
+          const now = datos.nowcast.filter(n => n.spec_id === s).sort((a, b) => ordenModelo(a.modelo_id) - ordenModelo(b.modelo_id))
+          const esPrincipal = s.endsWith('_isep')
           const vin = datos.vintages.filter(v => v.spec_id === s)
           const met = datos.metricas.filter(x => x.spec_id === s)
           return (
             <div key={s}>
-              <p className="text-[12px] font-semibold text-[#1A202C]">{now[0]?.descripcion ?? s}</p>
+              <p className="text-[12px] font-semibold text-[#1A202C]">
+                {esPrincipal && <span className="mr-1.5 px-1.5 py-0.5 rounded bg-[#1B3A5C] text-white text-[9px] uppercase tracking-wider">Principal</span>}
+                {now[0]?.descripcion ?? s}{!esPrincipal && <span className="ml-1 font-normal text-[#9CA3AF]">· referencia</span>}
+              </p>
               <div className="overflow-x-auto">
                 <table className="w-full text-[11px] tabular-nums mt-1">
                   <thead><tr className="text-[#6B7280] border-b border-[#E2E8F0]">
@@ -809,7 +816,7 @@ function Oficiales({ datos }: { datos: { nowcast: PredOficial[]; vintages: PredO
                       const vv = vin.filter(v => v.modelo_id === n.modelo_id && v.real != null && v.media != null)
                       const mae = vv.length ? vv.reduce((a, v) => a + Math.abs(v.real! - v.media!), 0) / vv.length : null
                       return (
-                        <tr key={n.modelo_id} className="border-b border-[#F1F3F6]">
+                        <tr key={n.modelo_id} className={`border-b border-[#F1F3F6] ${esPrincipal && n.modelo_id === 'var' ? 'bg-[#EEF4FA] font-semibold' : ''}`}>
                           <td className="py-1 px-2 text-left">{n.modelo_nombre}</td>
                           <td className="px-2 text-right">{xFmtMonth(n.fecha_objetivo)}: <b>{f3(n.media)}</b>{n.interanual != null && ` (${f3(n.interanual, 2)}% a/a)`}</td>
                           <td className="px-2 text-right">[{f3(n.li95, 2)} ; {f3(n.ls95, 2)}]</td>
