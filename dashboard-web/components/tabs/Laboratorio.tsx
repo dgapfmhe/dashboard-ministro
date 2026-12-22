@@ -90,7 +90,7 @@ export default function Laboratorio() {
   const [estacionales, setEstacionales] = useState(false)
   const [dums, setDums] = useState<Dummy[]>([])
   const [modelos, setModelos] = useState<ModeloSpec[]>(MODELOS_INICIALES)
-  const [esquema, setEsquema] = useState<'expanding' | 'rolling'>('expanding')
+  const [esquema, setEsquema] = useState<'expanding' | 'rolling'>('rolling')   // ventana móvil 60 por defecto (mejor RMSE fuera de muestra)
   const [ventana, setVentana] = useState(60)
   const [minTrain, setMinTrain] = useState(36)
   const [reest, setReest] = useState(12)
@@ -357,6 +357,7 @@ export default function Laboratorio() {
             <Campo label="Re-estimar cada (períodos)"><input type="number" min={1} value={reest} onChange={e => setReest(Number(e.target.value))} className={inp} /></Campo>
             <Campo label="Evaluar desde (opcional)"><input type="month" value={evaluarDesde} onChange={e => setEvaluarDesde(e.target.value)} className={inp} /></Campo>
           </div>
+          {esquema === 'rolling' && <p className="text-[10px] text-[#9CA3AF] mt-1">Ventana móvil: cada modelo se estima con los últimos {ventana} períodos, también para el pronóstico vigente. Las referencias (paseo aleatorio y AR) se evalúan siempre con ventana creciente, para que RMSE/AR sea una comparación justa.</p>}
         </Seccion>
 
         <Seccion titulo="7 · Horizonte, intervalos y escenarios">

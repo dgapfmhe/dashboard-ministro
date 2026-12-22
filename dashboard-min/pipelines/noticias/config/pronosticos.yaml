@@ -11,7 +11,7 @@
 comunes: &comunes
   frecuencia: M
   desde: "2017-01-01"
-  backtest: {esquema: expanding, min_train: 36, reestimar_cada: 12}
+  backtest: {esquema: rolling, ventana: 60, min_train: 36, reestimar_cada: 12}   # ventana móvil 60 (referencias PA/AR: creciente)
   modelos:
     # n.º 1 (principal): VAR(2) de prediccionesIPC.ipynb — sentimiento + objetivo, 2 rezagos (AIC)
     # ENFOQUE N.º 1: usa las noticias del mes pronosticado (condicionado al sentimiento del mes t)

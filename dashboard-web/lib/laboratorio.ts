@@ -86,7 +86,7 @@ export const NOMBRE_TIPO: Record<TipoModelo, string> = {
 }
 
 /* ─── Worker de Pyodide ─────────────────────────────────────────────── */
-const VERSION_MOTOR = '2026-12-22b'
+const VERSION_MOTOR = '2026-12-22c'
 
 export function useMotorPython() {
   const w = useRef<Worker | null>(null)

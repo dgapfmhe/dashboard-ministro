@@ -158,7 +158,7 @@ def nowcast_15_30(ipc: dict, t1530: pd.DataFrame) -> list[dict]:
                             {"id": "sarimax", "tipo": "sarimax", "p": 1, "d": 0, "q": 1,
                              "nombre": f"SARIMAX(1,0,1) + {nombre}"}],
                 "combinacion": {"activa": True, "metodos": ["promedio"]},
-                "backtest": {"esquema": "expanding", "min_train": 36, "reestimar_cada": 12},
+                "backtest": {"esquema": "rolling", "ventana": 60, "min_train": 36, "reestimar_cada": 12},
             }
             try:
                 r = L.correr(payload)
@@ -326,8 +326,9 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
                           "al ISEP observado del mes: E[π(t) | rezagos, ISEP(t)] (covarianza de los errores del VAR). "
                           "En negrita: ISEP del mes completo (en el mes en curso, los días disponibles). "
                           "El VAR(2) estándar (solo rezagos, como el notebook) y el ISEC van como comparación."),
-        ("Método", "Motor del Laboratorio (mismo que el dashboard). Backtest expanding, 36 meses mínimos, "
-                   "reestimación cada 12; RMSE/AR < 1 = mejor que el AR. ARX/SARIMAX usan el sentimiento del mes (t)."),
+        ("Método", "Motor del Laboratorio (mismo que el dashboard). Ventana MÓVIL de 60 meses: cada modelo se estima "
+                   "con los últimos 60 meses (evaluación y pronóstico vigente); las referencias PA y AR con ventana "
+                   "creciente. Evaluación desde el mes 37; RMSE/AR < 1 = mejor que el AR. ARX/SARIMAX usan el sentimiento del mes (t)."),
     ]
     for i, (k, v) in enumerate(meta, start=3):
         ws.cell(row=i, column=1, value=k).font = B

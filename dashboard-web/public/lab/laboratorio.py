@@ -809,10 +809,20 @@ def correr(p: dict, progreso=None) -> dict:
             def prog(f, j=j, nombre=r["nombre"]):
                 if progreso:
                     progreso((j + f) / len(modelos), nombre)
-            bt = backtest(spec, nombres, det, df, bt_cfg, prog)
+            # Ventana móvil: los modelos se evalúan Y se estiman para el pronóstico con las últimas
+            # `ventana` observaciones. Las referencias (PA y AR) se evalúan SIEMPRE con ventana creciente
+            # (su mejor versión), para que RMSE/AR no se vea mejor solo porque el AR móvil es peor.
+            movil = bt_cfg.get("esquema") == "rolling"
+            ref_fija = r["benchmark"] and movil and bt_cfg.get("referencias_expanding", True)
+            cfg_m = {**bt_cfg, "esquema": "expanding"} if ref_fija else bt_cfg
+            bt = backtest(spec, nombres, det, df, cfg_m, prog)
             bts[mid] = bt
             m = clase(spec, nombres, det)
-            m.ajustar(df["y"], Xall)
+            if movil and not ref_fija:
+                w = max(24, int(bt_cfg.get("ventana", 60)))
+                m.ajustar(df["y"].iloc[-w:], Xall.iloc[-w:] if Xall is not None else None)
+            else:
+                m.ajustar(df["y"], Xall)
             if isinstance(m, ML):
                 e = (bt["real"] - bt["pred"]).dropna()
                 if len(e) >= 6:
