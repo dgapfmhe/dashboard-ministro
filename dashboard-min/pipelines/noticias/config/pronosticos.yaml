@@ -12,6 +12,8 @@ comunes: &comunes
   desde: "2017-01-01"
   backtest: {esquema: expanding, min_train: 36, reestimar_cada: 12}
   modelos:
+    # n.º 1 (principal): VAR(2) de prediccionesIPC.ipynb — sentimiento + objetivo, 2 rezagos (AIC)
+    - {id: var, tipo: var, p: 2, nombre: "VAR(2) · modelo principal"}
     - {id: sarimax, tipo: sarimax, p: 1, d: 0, q: 1}
     - {id: arx, tipo: arx, p: 2}
 

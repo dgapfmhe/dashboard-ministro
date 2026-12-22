@@ -439,6 +439,22 @@ class VAR_(Base):
         super().__init__(spec, nombres, det)
         self.endog = nombres
         self.cols_x = det if spec.get("dummies", True) else []
+        # condicional: usa el valor YA OBSERVADO de las exógenas en el mes a pronosticar
+        # (p. ej. ISEC de los primeros 15 días) → E[y_t | rezagos, x_t] con la covarianza del VAR
+        self.cond = bool(spec.get("condicional", False)) and bool(nombres)
+    def _condicionar(self, f: np.ndarray, S: np.ndarray, x_obs) -> tuple[float, float]:
+        mu, var = float(f[0]), float(S[0, 0])
+        if not self.cond or x_obs is None:
+            return mu, var
+        x = np.asarray(x_obs, float)
+        if not np.all(np.isfinite(x)):
+            return mu, var
+        S12, S22 = S[0, 1:], S[1:, 1:]
+        try:
+            w = np.linalg.solve(S22, S12)
+        except np.linalg.LinAlgError:
+            return mu, var
+        return mu + float(w @ (x - f[1:])), max(1e-12, var - float(S12 @ w))
     def ajustar(self, y, X):
         from statsmodels.tsa.api import VAR
         En = pd.concat([y, X[self.endog]], axis=1) if self.endog else y.to_frame()
@@ -457,14 +473,21 @@ class VAR_(Base):
         self.cols = ["y"] + self.endog
     def predecir(self, X_sig):
         ex = X_sig[self.activas].values.reshape(1, -1) if self.activas else None
-        f = self.res.forecast(self.D[-self.k:], steps=1, exog_future=ex)[0][0]
-        return float(f), float(np.sqrt(self.res.forecast_cov(1)[0][0, 0]))
+        f = self.res.forecast(self.D[-self.k:], steps=1, exog_future=ex)[0]
+        x_obs = X_sig[self.endog].values if (self.cond and X_sig is not None) else None
+        mu, var = self._condicionar(f, self.res.forecast_cov(1)[0], x_obs)
+        return mu, float(np.sqrt(var))
     def trayectoria(self, X_fut):
         h = len(X_fut)
         ex = X_fut[self.activas].values if self.activas else None
-        f = self.res.forecast(self.D[-self.k:], steps=h, exog_future=ex)[:, 0]
+        F = self.res.forecast(self.D[-self.k:], steps=h, exog_future=ex)
         cov = self.res.forecast_cov(h)
-        return [float(x) for x in f], [float(np.sqrt(cov[k][0, 0])) for k in range(h)]
+        medias = [float(x) for x in F[:, 0]]
+        sds = [float(np.sqrt(cov[k][0, 0])) for k in range(h)]
+        if self.cond:   # solo el 1.er paso tiene la exógena observada; el resto, VAR incondicional
+            mu, var = self._condicionar(F[0], cov[0], X_fut.iloc[0][self.endog].values)
+            medias[0], sds[0] = mu, float(np.sqrt(var))
+        return medias, sds
     def coeficientes(self):
         import re
         params, se, pv = self.res.params[:, 0], self.res.stderr[:, 0], self.res.pvalues[:, 0]
@@ -482,13 +505,17 @@ class VAR_(Base):
     def residuos(self):
         return self.res.resid[:, 0]
     def ecuacion(self):
-        return f"Y(t) = c + Σ_{{i=1..{self.k}}} Aᵢ·Y(t-i)" + (" + B·D(t)" if self.activas else "") + \
+        eq = f"Y(t) = c + Σ_{{i=1..{self.k}}} Aᵢ·Y(t-i)" + (" + B·D(t)" if self.activas else "") + \
             f" + u(t),   Y = ({', '.join(self.cols)})"
+        if self.cond:
+            eq += ";  ŷ(t) = E[y(t) | rezagos, x(t) observado] = ŷ + Σ_yx·Σ_xx⁻¹·(x(t) − x̂(t))"
+        return eq
     def propiedades(self):
         r = self.res
         out = {"rezagos": int(self.k), "n_obs": int(r.nobs), "variables": self.cols, "aic": _f(r.aic), "bic": _f(r.bic),
                "hqic": _f(r.hqic), "fpe": _f(r.fpe), "log_verosimilitud": _f(r.llf),
-               "estable": bool(r.is_stable()), "determinísticas": self.activas}
+               "estable": bool(r.is_stable()), "determinísticas": self.activas,
+               "condicionado_al_mes": self.cond}
         if self.endog:
             try:
                 g = r.test_causality(0, causing=list(range(1, len(self.cols))), kind="f")

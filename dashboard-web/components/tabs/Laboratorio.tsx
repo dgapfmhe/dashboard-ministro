@@ -38,7 +38,10 @@ type OtraExog = { id: string; nombre: string; transformacion: Transformacion; re
 let _uid = 0
 const nuevoId = (t: string) => `${t}_${++_uid}`
 
+/* Modelo n.º 1 (principal): VAR(2) de prediccionesIPC.ipynb — ISEC + inflación m/m, 2 rezagos (AIC) */
+export const ID_PRINCIPAL = 'var_ini'
 const MODELOS_INICIALES = [
+  { ...specPorDefecto('var', ID_PRINCIPAL), p: '2', nombre: 'VAR(2) · modelo principal' },
   specPorDefecto('arima', 'arima_ini'),
   specPorDefecto('sarimax', 'sarimax_ini'),
   specPorDefecto('arx', 'arx_ini'),
@@ -162,7 +165,7 @@ export default function Laboratorio() {
       setPreparando(false)
       const r = await motor.correr(payload)
       setRes(r)
-      setSelModelo(mejorModelo(r)?.id ?? r.modelos[0]?.id ?? '')
+      setSelModelo(r.modelos.find(x => x.id === ID_PRINCIPAL && !x.error)?.id ?? mejorModelo(r)?.id ?? r.modelos[0]?.id ?? '')
       setVerIA(r.interanual)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -485,9 +488,10 @@ function Resultados({ res, sel, setSel, verIA, setVerIA, xFmt, transf, nivel, ju
   const unidad = ['pct_mm', 'pct_aa', 'logdif'].includes(transf) ? '%' : ''
   const z = ZN[nivel] ?? 1.96
 
-  /* base del pronóstico final: la elegida en el juicio, o la mejor combinación, o el mejor modelo */
+  /* base del pronóstico final: la elegida en el juicio, o el modelo principal (VAR), o la mejor combinación, o el mejor modelo */
   const combos = ok.filter(x => x.familia === 'combinacion' && x.metricas?.rmse != null).sort((a, b) => a.metricas!.rmse! - b.metricas!.rmse!)
-  const baseId = juicio.base && ok.some(x => x.id === juicio.base) ? juicio.base : (combos[0]?.id ?? mejor?.id ?? m?.id)
+  const principal = ok.find(x => x.id === ID_PRINCIPAL)
+  const baseId = juicio.base && ok.some(x => x.id === juicio.base) ? juicio.base : (principal?.id ?? combos[0]?.id ?? mejor?.id ?? m?.id)
   const baseM = ok.find(x => x.id === baseId)
   const esMM = transf === 'pct_mm' && res.interanual
   const final = useMemo(() => (baseM?.trayectoria ? aplicarJuicio(baseM.trayectoria, juicio, nivel, esMM) : []), [baseM, juicio, nivel, esMM])
