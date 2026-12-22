@@ -38,10 +38,12 @@ type OtraExog = { id: string; nombre: string; transformacion: Transformacion; re
 let _uid = 0
 const nuevoId = (t: string) => `${t}_${++_uid}`
 
-/* Modelo n.º 1 (principal): VAR(2) de ISEP filtrado + inflación m/m (estructura de prediccionesIPC.ipynb, 2 rezagos) */
+/* Enfoque n.º 1 (principal): VAR(2) ISEP filtrado + inflación m/m que USA LAS NOTICIAS DEL MES PRONOSTICADO
+   (condicionado al ISEP del mes t). El VAR(2) estándar (solo rezagos, como prediccionesIPC.ipynb) va de comparación. */
 export const ID_PRINCIPAL = 'var_ini'
 const MODELOS_INICIALES = [
-  { ...specPorDefecto('var', ID_PRINCIPAL), p: '2', nombre: 'VAR(2) · modelo principal' },
+  { ...specPorDefecto('var', ID_PRINCIPAL), p: '2', condicional: true, nombre: 'VAR(2) · noticias del mes (principal)' },
+  { ...specPorDefecto('var', 'var_std'), p: '2', nombre: 'VAR(2) estándar (solo rezagos)' },
   specPorDefecto('arima', 'arima_ini'),
   specPorDefecto('sarimax', 'sarimax_ini'),
   specPorDefecto('arx', 'arx_ini'),
@@ -580,6 +582,14 @@ function Resultados({ res, sel, setSel, verIA, setVerIA, xFmt, transf, nivel, ju
                   <p className="text-[18px] font-semibold text-[#1A202C] tabular-nums">{f3(x.pronostico?.media)}{unidad}</p>
                   <p className="text-[10px] text-[#6B7280] tabular-nums">{nivel}%: [{f3((x.trayectoria?.[0]?.media ?? 0) - z * (x.trayectoria?.[0]?.sd ?? 0), 2)} ; {f3((x.trayectoria?.[0]?.media ?? 0) + z * (x.trayectoria?.[0]?.sd ?? 0), 2)}]
                     {x.pronostico?.interanual != null && <> · interanual <b>{f3(x.pronostico.interanual, 2)}%</b></>}</p>
+                  {(() => {
+                    const u = (x.metricas_interanual ?? x.metricas)?.ultimo
+                    const ia = !!x.metricas_interanual?.ultimo
+                    return u && u.pred != null ? (
+                      <p className="text-[10px] tabular-nums text-[#4A5568]" title="Último mes evaluado fuera de muestra (el modelo no conocía ese dato)">
+                        {xFmt(u.fecha)}: pron. <b>{f3(u.pred, 2)}%</b> vs real {f3(u.real, 2)}% · error {f3(u.error, 2)}{ia ? ' (a/a)' : ''}
+                      </p>) : null
+                  })()}
                   <p className="text-[10px] tabular-nums mt-0.5">
                     <span className={(met(x)?.rrmse_ar ?? 1) < 1 ? 'text-green-700' : 'text-[#6B7280]'}>RMSE/AR {f3(met(x)?.rrmse_ar, 2)}</span>
                     {' · '}<span className={(met(x)?.rrmse_rw ?? 1) < 1 ? 'text-green-700' : 'text-[#6B7280]'}>/PA {f3(met(x)?.rrmse_rw, 2)}</span>
@@ -646,7 +656,7 @@ function Resultados({ res, sel, setSel, verIA, setVerIA, xFmt, transf, nivel, ju
         <div className="overflow-x-auto">
           <table className="w-full text-[11px] tabular-nums">
             <thead><tr className="text-[#6B7280] border-b border-[#E2E8F0]">
-              {['Modelo', 'Familia', 'n', 'MAE', 'RMSE', 'RMSE/AR', 'DM p vs AR', 'RMSE/PA', 'DM p vs PA', 'Dirección', 'Cobertura 95%', 'Sesgo'].map(h =>
+              {['Modelo', 'Familia', 'n', 'MSE', 'RMSE', 'MAE', 'Error medio', 'p (EM = 0)', 'RMSE/AR', 'DM p vs AR', 'RMSE/PA', 'DM p vs PA', 'Dirección', 'Cobertura 95%', 'Último mes: pron. / real'].map(h =>
                 <th key={h} className="text-right first:text-left font-medium py-1.5 px-2 whitespace-nowrap">{h}</th>)}
             </tr></thead>
             <tbody>
@@ -657,15 +667,19 @@ function Resultados({ res, sel, setSel, verIA, setVerIA, xFmt, transf, nivel, ju
                     <td className="py-1.5 px-2 text-left whitespace-nowrap max-w-[260px] truncate" title={x.nombre}>{x.nombre}</td>
                     <td className="px-2 text-right"><FamiliaChip f={x.familia} /></td>
                     <td className="px-2 text-right">{q?.n ?? '—'}</td>
+                    <td className="px-2 text-right">{f3(q?.mse, 4)}</td>
+                    <td className="px-2 text-right font-semibold">{f3(q?.rmse)}</td>
                     <td className="px-2 text-right">{f3(q?.mae)}</td>
-                    <td className="px-2 text-right">{f3(q?.rmse)}</td>
+                    <td className="px-2 text-right">{f3(q?.me)}</td>
+                    <td className={`px-2 text-right ${(q?.p_me ?? 1) < 0.1 ? 'text-amber-700 font-semibold' : 'text-green-700'}`}
+                        title={(q?.p_me ?? 1) < 0.1 ? 'Sesgo significativo: el error medio NO es 0' : 'El error medio no es distinto de 0 (insesgado)'}>{f3(q?.p_me, 2)}</td>
                     <td className={`px-2 text-right ${(q?.rrmse_ar ?? 9) < 1 ? 'text-green-700 font-semibold' : ''}`}>{f3(q?.rrmse_ar, 2)}</td>
                     <td className={`px-2 text-right ${(q?.p_dm_ar ?? 1) < 0.1 ? 'text-green-700 font-semibold' : ''}`}>{f3(q?.p_dm_ar, 2)}</td>
                     <td className={`px-2 text-right ${(q?.rrmse_rw ?? 9) < 1 ? 'text-green-700 font-semibold' : ''}`}>{f3(q?.rrmse_rw, 2)}</td>
                     <td className={`px-2 text-right ${(q?.p_dm_rw ?? 1) < 0.1 ? 'text-green-700 font-semibold' : ''}`}>{f3(q?.p_dm_rw, 2)}</td>
                     <td className="px-2 text-right">{pct(q?.acierto_dir)}</td>
                     <td className="px-2 text-right">{pct(q?.cobertura95)}</td>
-                    <td className="px-2 text-right">{f3(q?.sesgo)}</td>
+                    <td className="px-2 text-right whitespace-nowrap">{q?.ultimo ? `${xFmt(q.ultimo.fecha)}: ${f3(q.ultimo.pred, 2)} / ${f3(q.ultimo.real, 2)}` : '—'}</td>
                   </tr>
                 )
               })}
@@ -673,7 +687,7 @@ function Resultados({ res, sel, setSel, verIA, setVerIA, xFmt, transf, nivel, ju
           </table>
         </div>
         <p className="text-[10px] text-amber-700 mt-2">Exige ganarle a AMBAS referencias. En series muy persistentes (p. ej. IMAE interanual) el paseo aleatorio suele ser mejor que el AR: superar solo al AR no prueba que el sentimiento aporte (una variable de puro ruido puede lograrlo).</p>
-        <p className="text-[10px] text-[#9CA3AF] mt-1">PA = paseo aleatorio. Dirección = % de veces que acertó si sube o baja. Cobertura 95% ideal ≈ 95% (en ML los intervalos usan el error fuera de muestra).</p>
+        <p className="text-[10px] text-[#9CA3AF] mt-1">PA = paseo aleatorio. MSE = error cuadrático medio; RMSE = su raíz. Error medio = promedio de (real − pronóstico): debe ser ≈ 0; p (EM = 0) es la prueba t con varianza Newey-West, en verde si no se rechaza que sea 0 (pronóstico insesgado). Dirección = % de veces que acertó si sube o baja. Cobertura 95% ideal ≈ 95%.</p>
       </Tarjeta>
 
       {m && <FichaAjustada m={m} />}
@@ -786,7 +800,7 @@ function Oficiales({ datos }: { datos: { nowcast: PredOficial[]; vintages: PredO
   // principal primero: inflación con ISEP filtrado, luego IMAE con ISEP; ISEC/SPS debajo como referencia
   const prioridad = (s: string) => (s.endsWith('_isep') ? 0 : s.endsWith('_isec') ? 1 : 2) * 10 + (s.startsWith('ipc') ? 0 : 1)
   const specs = [...new Set(datos.nowcast.map(n => n.spec_id))].sort((a, b) => prioridad(a) - prioridad(b) || a.localeCompare(b))
-  const ordenModelo = (id: string) => (id === 'var' ? 0 : id === 'rw' || id === 'ar' ? 2 : 1)
+  const ordenModelo = (id: string) => (id === 'var_mes' ? 0 : id === 'var' ? 1 : id === 'rw' || id === 'ar' ? 3 : 2)
   return (
     <Tarjeta titulo="Pronósticos oficiales e historial de aciertos"
              sub="Emitidos a diario por GitHub Actions con especificaciones fijas (config/pronosticos.yaml). El primer pronóstico tras cerrar el mes queda congelado y se compara con el dato real cuando se publica.">
@@ -816,7 +830,7 @@ function Oficiales({ datos }: { datos: { nowcast: PredOficial[]; vintages: PredO
                       const vv = vin.filter(v => v.modelo_id === n.modelo_id && v.real != null && v.media != null)
                       const mae = vv.length ? vv.reduce((a, v) => a + Math.abs(v.real! - v.media!), 0) / vv.length : null
                       return (
-                        <tr key={n.modelo_id} className={`border-b border-[#F1F3F6] ${esPrincipal && n.modelo_id === 'var' ? 'bg-[#EEF4FA] font-semibold' : ''}`}>
+                        <tr key={n.modelo_id} className={`border-b border-[#F1F3F6] ${esPrincipal && n.modelo_id === 'var_mes' ? 'bg-[#EEF4FA] font-semibold' : ''}`}>
                           <td className="py-1 px-2 text-left">{n.modelo_nombre}</td>
                           <td className="px-2 text-right">{xFmtMonth(n.fecha_objetivo)}: <b>{f3(n.media)}</b>{n.interanual != null && ` (${f3(n.interanual, 2)}% a/a)`}</td>
                           <td className="px-2 text-right">[{f3(n.li95, 2)} ; {f3(n.ls95, 2)}]</td>

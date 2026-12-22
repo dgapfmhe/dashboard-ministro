@@ -148,12 +148,12 @@ def nowcast_15_30(ipc: dict, t1530: pd.DataFrame) -> list[dict]:
                 "exogenas": [{"id": col, "nombre": nombre, "fechas": [f.strftime("%Y-%m-%d") for f in s.index],
                               "valores": [float(v) for v in s.values], "rezago": 0,
                               "transformacion": "nivel", "agregacion": "promedio"}],
-                # n.º 1: VAR(2) ISEP filtrado + inflación m/m (estructura de prediccionesIPC.ipynb, 2 rezagos).
-                # Estándar = solo rezagos (idéntico al notebook); condicionado = además usa el
-                # sentimiento ya observado del mes (15 o 30 días) vía la covarianza del VAR.
-                "modelos": [{"id": "var", "tipo": "var", "p": 2, "nombre": f"VAR(2) + {nombre}"},
-                            {"id": "var_cond", "tipo": "var", "p": 2, "condicional": True,
-                             "nombre": f"VAR(2) condicionado + {nombre}"},
+                # ENFOQUE N.º 1: VAR(2) ISEP filtrado + inflación m/m que usa las NOTICIAS DEL MES
+                # PRONOSTICADO (condicionado al ISEP observado del mes t, 15 o 30 días).
+                # El VAR(2) estándar (solo rezagos, como prediccionesIPC.ipynb) queda de comparación.
+                "modelos": [{"id": "var_mes", "tipo": "var", "p": 2, "condicional": True,
+                             "nombre": f"VAR(2) noticias del mes + {nombre}"},
+                            {"id": "var", "tipo": "var", "p": 2, "nombre": f"VAR(2) estándar + {nombre}"},
                             {"id": "arx", "tipo": "arx", "p": 2, "nombre": f"ARX(2) + {nombre}"},
                             {"id": "sarimax", "tipo": "sarimax", "p": 1, "d": 0, "q": 1,
                              "nombre": f"SARIMAX(1,0,1) + {nombre}"}],
@@ -321,10 +321,11 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
         ("Sentimiento del mes — ventana 30 días",
          (f"{int(d30)} de {dias_mes} días" + (" (mes completo)" if d30 is not None and d30 >= dias_mes - 1 else " (parcial: mes en curso)"))
          if d30 == d30 and d30 is not None else "sin datos del mes: se usa el último valor"),
-        ("Modelo principal", "VAR(2) de ISEP filtrado e inflación m/m (estructura de prediccionesIPC.ipynb; 2 rezagos). "
-                             "Estándar = solo rezagos. Condicionado = usa además el ISEP ya observado del mes "
-                             "(15 o 30 días): E[π(t) | rezagos, ISEP(t)] con la covarianza de los errores del VAR. "
-                             "En negrita: VAR(2) estándar con ISEP del mes completo. El ISEC va al final como referencia."),
+        ("Enfoque n.º 1", "La inflación del mes t se pronostica con las NOTICIAS DEL MISMO MES t (el mes posterior al "
+                          "último IPC publicado). Modelo principal: VAR(2) de ISEP filtrado e inflación m/m condicionado "
+                          "al ISEP observado del mes: E[π(t) | rezagos, ISEP(t)] (covarianza de los errores del VAR). "
+                          "En negrita: ISEP del mes completo (en el mes en curso, los días disponibles). "
+                          "El VAR(2) estándar (solo rezagos, como el notebook) y el ISEC van como comparación."),
         ("Método", "Motor del Laboratorio (mismo que el dashboard). Backtest expanding, 36 meses mínimos, "
                    "reestimación cada 12; RMSE/AR < 1 = mejor que el AR. ARX/SARIMAX usan el sentimiento del mes (t)."),
     ]
@@ -335,11 +336,15 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
 
     # ---- tabla de pronósticos vigentes ----
     cab = ["Modelo", "Sentimiento", "Ventana", "Valor del indicador en el mes", "Pronóstico % m/m", "LI 95%", "LS 95%",
-           "Interanual implícita %", "RMSE (backtest)", "RMSE / AR", "p Diebold-Mariano vs AR", "Acierto dirección %", "n evaluaciones"]
+           "Interanual implícita %", "MSE", "RMSE", "Error medio (real − pron.)", "p (error medio = 0)",
+           "RMSE / AR", "p Diebold-Mariano vs AR", "Acierto dirección %", "n evaluaciones",
+           "Último mes evaluado", "Pron. interanual %", "Real interanual %", "Error interanual (pp)",
+           "RMSE interanual", "Error medio interanual"]
     vistos_ref = set()
     filas_tab: list[tuple[str, list]] = []   # (grupo, fila)
     bt_cols: dict[str, pd.Series] = {}
-    real_bt = None
+    bt_ia: dict[str, pd.Series] = {}
+    real_bt = real_ia = None
     for c in ok:
         r = c["res"]
         x_val = _f((r.get("exog_sig") or {}).get(f"{c['nombre_exog']} (t)"))
@@ -351,7 +356,8 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
                 continue
             if es_ref:
                 vistos_ref.add(m["id"])
-            p, mt = m["pronostico"], m.get("metricas") or {}
+            p, mt, mi = m["pronostico"], m.get("metricas") or {}, m.get("metricas_interanual") or {}
+            ui = mi.get("ultimo") or {}
             clave = m["nombre"] if es_ref or c["nombre_exog"] in m["nombre"] else f"{m['nombre']} ({c['nombre_exog']})"
             if es_ref:
                 grupo = "ref"
@@ -361,15 +367,23 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
                 grupo = "isec"
             filas_tab.append((grupo, [clave, "—" if es_ref else c["nombre_exog"].split()[0], "—" if es_ref else c["ventana"],
                        None if es_ref else x_val, _f(p.get("media")), _f(p.get("li95")), _f(p.get("ls95")),
-                       _f(p.get("interanual")), _f(mt.get("rmse")), _f(mt.get("rrmse_ar")), _f(mt.get("p_dm_ar")),
-                       None if mt.get("acierto_dir") is None else round(100 * mt["acierto_dir"], 1), mt.get("n")]))
+                       _f(p.get("interanual")), _f(mt.get("mse")), _f(mt.get("rmse")), _f(mt.get("me")), _f(mt.get("p_me")),
+                       _f(mt.get("rrmse_ar")), _f(mt.get("p_dm_ar")),
+                       None if mt.get("acierto_dir") is None else round(100 * mt["acierto_dir"], 1), mt.get("n"),
+                       (ui.get("fecha") or "")[:7] or None, _f(ui.get("pred")), _f(ui.get("real")), _f(ui.get("error")),
+                       _f(mi.get("rmse")), _f(mi.get("me"))]))
             bt = m.get("backtest")
             if bt:
                 s = pd.Series(bt["pred"], index=pd.to_datetime(bt["fechas"]), dtype=float)
                 bt_cols[clave] = s
                 if real_bt is None:
                     real_bt = pd.Series(bt["real"], index=pd.to_datetime(bt["fechas"]), dtype=float)
-    for titulo, grupos in (("MODELO PRINCIPAL — VAR(2) con ISEP filtrado", ("var",)),
+            bi = m.get("backtest_interanual")
+            if bi:
+                bt_ia[clave] = pd.Series(bi["pred"], index=pd.to_datetime(bi["fechas"]), dtype=float)
+                if real_ia is None:
+                    real_ia = pd.Series(bi["real"], index=pd.to_datetime(bi["fechas"]), dtype=float)
+    for titulo, grupos in (("MODELO PRINCIPAL — VAR(2) con ISEP filtrado y noticias del mes pronosticado", ("var",)),
                            ("OTROS MODELOS CON ISEP FILTRADO", ("otros",)),
                            ("REFERENCIAS (sin sentimiento)", ("ref",)),
                            ("ISEC — referencia secundaria", ("isec",))):
@@ -384,10 +398,10 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
                     continue
                 for j, v in enumerate(valores, start=1):
                     cell = ws.cell(row=fila, column=j, value=v)
-                    if isinstance(v, float) and 4 <= j <= 11:
-                        cell.number_format = "0.000"
-                    if g == "var" and "ISEP 30" in str(valores[0]) and "condicionado" not in str(valores[0]):
-                        cell.font = B   # el VAR del notebook tal cual
+                    if isinstance(v, float) and j >= 4:
+                        cell.number_format = "0.0000" if j == 9 else "0.000"
+                    if g == "var" and "noticias del mes + ISEP 30" in str(valores[0]):
+                        cell.font = B   # modelo principal (enfoque n.º 1)
                 fila += 1
         fila += 1
 
@@ -403,10 +417,13 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
                 mejores.append((mt["rrmse_ar"], nom, c["ventana"], m["pronostico"]["media"]))
     mejores.sort()
     for gg, v in filas_tab:
-        if gg == "var" and v[4] is not None:
+        if gg == "var" and v[4] is not None and "noticias del mes" in str(v[0]):
             ia = f" · interanual {v[7]:.2f}%" if v[7] is not None else ""
-            rr = f" · RMSE/AR {v[9]:.3f}" if v[9] is not None else ""
-            ws.cell(row=fila, column=1, value=f"Principal · {v[0]}: {v[4]:.3f}% m/m{ia}{rr}")
+            rr = f" · RMSE {v[9]:.3f} (RMSE/AR {v[12]:.3f})" if v[9] is not None and v[12] is not None else ""
+            em = f" · error medio {v[10]:+.3f} (p={v[11]:.2f})" if v[10] is not None and v[11] is not None else ""
+            ul = (f" · último mes {v[16]}: pron. {v[17]:.2f}% vs real {v[18]:.2f}% a/a" if v[16] and v[17] is not None
+                  and v[18] is not None else "")
+            ws.cell(row=fila, column=1, value=f"Principal · {v[0]}: {v[4]:.3f}% m/m{ia}{rr}{em}{ul}")
             fila += 1
     ws.cell(row=fila, column=1, value="Mejores por error fuera de muestra (todos, incluido ISEC):").font = B
     fila += 1
@@ -427,13 +444,22 @@ def _hoja_pronostico(wb, corridas: list[dict], t1530: pd.DataFrame, hoy: date, m
         ch = LineChart()
         ch.title = "Inflación m/m: real vs VAR(2) con ISEP filtrado (fuera de muestra)"
         ch.height, ch.width = 9, 22
-        cols_graf = ["real", "AR(p) automático", "VAR(2) + ISEP 30 días", "VAR(2) condicionado + ISEP 15 días"]
+        cols_graf = ["real", "AR(p) automático", "VAR(2) noticias del mes + ISEP 30 días", "VAR(2) noticias del mes + ISEP 15 días"]
         for k in cols_graf:
             if k in hist.columns:
                 j = list(hist.columns).index(k) + 2
                 ch.add_data(Reference(ws, min_col=j, min_row=ini_hist, max_row=fin_hist), titles_from_data=True)
         ch.set_categories(Reference(ws, min_col=1, min_row=ini_hist + 1, max_row=fin_hist))
         ws.add_chart(ch, "O3")
+        if real_ia is not None and bt_ia:
+            principal = [k for k in bt_ia if "noticias del mes + ISEP" in k]
+            sel = {"real a/a": real_ia, **{f"{k} a/a": bt_ia[k] for k in principal},
+                   **({"AR a/a": bt_ia["AR(p) automático"]} if "AR(p) automático" in bt_ia else {})}
+            ia_df = pd.concat(sel, axis=1).sort_index()
+            col0 = len(hist.columns) + 3
+            ws.cell(row=ini_hist - 1, column=col0, value="HISTORIAL INTERANUAL (%)").font = B
+            _escribir_df(ws, ia_df, fila=ini_hist, col=col0)
+            ws.freeze_panes = None
     ws.column_dimensions["A"].width = 34
     ws.column_dimensions["B"].width = 26
     for col in "CDEFGHIJKLM":

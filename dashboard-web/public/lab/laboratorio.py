@@ -702,8 +702,25 @@ def metricas(bt: pd.DataFrame, ref_ar, ref_rw, y_prev: pd.Series) -> dict:
     if not len(ok):
         return out
     out["mae"] = float(np.mean(np.abs(e)))
+    out["mse"] = float(np.mean(e ** 2))
     out["rmse"] = float(np.sqrt(np.mean(e ** 2)))
     out["sesgo"] = float(np.mean(ok["pred"] - ok["real"]))
+    # error medio (real − pronóstico): debería ser ≈ 0. Prueba t con varianza Newey-West (1 rezago)
+    out["me"] = float(np.mean(e))
+    if len(e) > 5:
+        d = e - e.mean()
+        g0 = float(np.mean(d * d)); g1 = float(np.mean(d[1:] * d[:-1]))
+        v = max(1e-18, (g0 + 2 * 0.5 * g1) / len(e))
+        t = out["me"] / math.sqrt(v)
+        out["t_me"] = float(t)
+        try:
+            from scipy import stats
+            out["p_me"] = float(2 * stats.t.sf(abs(t), df=len(e) - 1))
+        except Exception:
+            out["p_me"] = float(math.erfc(abs(t) / math.sqrt(2)))
+    u = ok.index[-1]
+    out["ultimo"] = {"fecha": u.strftime("%Y-%m-%d"), "pred": _f(ok["pred"].iloc[-1]), "real": _f(ok["real"].iloc[-1]),
+                     "error": _f(ok["real"].iloc[-1] - ok["pred"].iloc[-1])}
     prev = y_prev.reindex(ok.index).values
     m = ~np.isnan(prev)
     if m.sum() > 3 and not np.allclose(ok["pred"].values[m], prev[m]):

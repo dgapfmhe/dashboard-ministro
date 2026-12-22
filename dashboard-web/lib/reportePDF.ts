@@ -218,17 +218,19 @@ export async function generarReportePDF(res: Resultado, cfg: ConfigReporte): Pro
 
   /* ── Comparación de modelos ── */
   titulo(`${j.activo ? 4 : 3}. Pronósticos y desempeño de todos los modelos`)
-  tabla(['Modelo', 'Familia', 't+1', `IC ${cfg.nivel}%`, 'RMSE', 'RMSE/AR', 'DM p AR', 'RMSE/PA', 'DM p PA', 'Dirección', 'Cobert. 95%'],
+  tabla(['Modelo', 'Familia', 't+1', `IC ${cfg.nivel}%`, 'MSE', 'RMSE', 'Error medio (p)', 'RMSE/AR', 'DM p AR', 'RMSE/PA', 'DM p PA', 'Dirección'],
     res.modelos.filter(m => !m.error).map(m => {
       const t = m.trayectoria?.[0]
       const zz = zN
       const mt = m.metricas
       return [m.nombre + (m.id === cfg.base.id ? ' *' : ''), m.familia, n3(t?.media),
         t?.media != null && t?.sd != null ? `${n3(t.media - zz * t.sd, 2)} a ${n3(t.media + zz * t.sd, 2)}` : '-',
-        n3(mt?.rmse), n3(mt?.rrmse_ar, 2), n3(mt?.p_dm_ar, 2), n3(mt?.rrmse_rw, 2), n3(mt?.p_dm_rw, 2), pct(mt?.acierto_dir), pct(mt?.cobertura95)]
+        n3(mt?.mse, 4), n3(mt?.rmse), mt?.me != null ? `${n3(mt.me)} (${n3(mt.p_me, 2)})` : '-',
+        n3(mt?.rrmse_ar, 2), n3(mt?.p_dm_ar, 2), n3(mt?.rrmse_rw, 2), n3(mt?.p_dm_rw, 2), pct(mt?.acierto_dir)]
     }), { columnStyles: { 0: { cellWidth: 52 } } })
   parrafo('* Modelo base del pronóstico final. RMSE/AR y RMSE/PA < 1 = mejor que esa referencia; DM p = prueba de Diebold-Mariano ' +
-    '(corrección HLN), hipótesis alternativa: el modelo tiene menor error. PA = paseo aleatorio.', 7.5, GRIS)
+    '(corrección HLN), hipótesis alternativa: el modelo tiene menor error. PA = paseo aleatorio. Error medio = promedio de (real - pronóstico), ' +
+    'debe ser cercano a 0; entre paréntesis el p-valor de la prueba de que es 0 (p > 0,10: insesgado).', 7.5, GRIS)
   {
     const bb = cfg.base.backtest
     const ar = res.modelos.find(x => x.id === 'ar')?.backtest, rw = res.modelos.find(x => x.id === 'rw')?.backtest

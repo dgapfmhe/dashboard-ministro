@@ -38,7 +38,9 @@ export type Payload = {
 }
 
 export type Metricas = {
-  n: number; mae?: number; rmse?: number; sesgo?: number; acierto_dir?: number; cobertura95?: number
+  n: number; mae?: number; mse?: number; rmse?: number; sesgo?: number; acierto_dir?: number; cobertura95?: number
+  me?: number; t_me?: number; p_me?: number
+  ultimo?: { fecha: string; pred: number | null; real: number | null; error: number | null }
   rrmse_ar?: number; dm_ar?: number; p_dm_ar?: number; rrmse_rw?: number; dm_rw?: number; p_dm_rw?: number
 }
 export type Pronostico = {
@@ -84,7 +86,7 @@ export const NOMBRE_TIPO: Record<TipoModelo, string> = {
 }
 
 /* ─── Worker de Pyodide ─────────────────────────────────────────────── */
-const VERSION_MOTOR = '2026-12-22a'
+const VERSION_MOTOR = '2026-12-22b'
 
 export function useMotorPython() {
   const w = useRef<Worker | null>(null)
