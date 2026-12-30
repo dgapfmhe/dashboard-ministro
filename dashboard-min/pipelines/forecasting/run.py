@@ -37,10 +37,8 @@ def run(dry_run: bool = False) -> pd.DataFrame:
     # 1. EIA STEO (proyecciones)
     df_eia = run_eia()
 
-    # 2. Hacienda EO / SIPEN quedan para integración manual cuando tengamos
-    #    los URLs exactos de publicación (depende de ruta interna M:/).
-    #    Si hay archivos locales pre-descargados, se pueden pasar a
-    #    `hacienda_eo.parsear_eo(path)` y concatenar aquí.
+    # 2. Hacienda EO: ya corre en `pipelines.macro_bcrd.run` (etapa_fiscal).
+    #    SIPEN queda para integración manual (depende de ruta interna M:/).
 
     df_largo = df_eia.copy()
 

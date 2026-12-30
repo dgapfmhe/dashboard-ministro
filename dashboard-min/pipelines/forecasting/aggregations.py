@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from core.catalog_r import EO
+
 from core.dates import monthly_to_quarterly
 from core.logging_utils import get_logger
 
@@ -66,6 +68,8 @@ AGG_FUN: dict[str, str] = {
     "se_cc_numtur":        "sum",
     "import":              "sum",
     "export":              "sum",
+    # Estado de Operaciones (Hacienda): todo es flujo mensual
+    **{v["id"]: "sum" for v in EO},
     "ing_trib":            "sum",
     "ing_trib_a":          "sum",
     "ing_ext":             "sum",

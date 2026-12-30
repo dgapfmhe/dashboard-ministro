@@ -125,11 +125,8 @@ MENSUALES: list[dict] = [
        tipo="derivada", formula="export - import"),
 
     # ------- Fiscal -------
-    _v("ing_trib",       "Ingresos Tributarios",            "Fiscal",   "mensual", "RD$",     "DGAPF", escala="Millones"),
+    # (ing_trib, gk, res_primario, res_global y el resto del EO: ver EO en catalog_r.py)
     _v("ing_ext",        "Ingresos Extraordinarios",        "Fiscal",   "mensual", "RD$",     "DGPLT", escala="Millones"),
-    _v("gk",             "Gasto de Capital",                "Fiscal",   "mensual", "RD$",     "DGAPF", escala="Millones"),
-    _v("res_primario",   "Resultado Primario",              "Fiscal",   "mensual", "RD$",     "DGAPF", escala="Millones"),
-    _v("res_global",     "Resultado Global",                "Fiscal",   "mensual", "RD$",     "DGAPF", escala="Millones"),
 
     # ------- Monetario -------
     _v("bmr_rd",         "Base Monetaria Restringida",      "Monetario","mensual", "RD$",     "BCRD",  escala="Millones"),

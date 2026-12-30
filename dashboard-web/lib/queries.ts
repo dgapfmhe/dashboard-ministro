@@ -10,7 +10,7 @@ export async function fetchSeries(variableIds: string[], from = '2000-01-01'): P
   if (variableIds.length === 0) return result
 
   const PAGE = 1000
-  for (let offset = 0; offset < 200_000; offset += PAGE) {
+  for (let offset = 0; offset < 500_000; offset += PAGE) {
     const { data, error } = await supabase
       .from('series_datos')
       .select('variable_id, fecha, valor')
@@ -50,10 +50,11 @@ async function fetchVariableIdsWithData(): Promise<Set<string>> {
   // Supabase REST cuts at 1000 rows by default — paginate via .range() until all 91k+ rows are scanned.
   const ids = new Set<string>()
   const PAGE = 1000
-  for (let from = 0; from < 200_000; from += PAGE) {
+  for (let from = 0; from < 500_000; from += PAGE) {
     const { data, error } = await supabase
       .from('series_datos')
       .select('variable_id')
+      .order('variable_id').order('fecha')
       .range(from, from + PAGE - 1)
     if (error) throw new Error(error.message)
     if (!data || data.length === 0) break
@@ -101,10 +102,11 @@ export type VariableSummary = {
 export async function fetchVariableSummaries(): Promise<Record<string, VariableSummary>> {
   const out: Record<string, VariableSummary> = {}
   const PAGE = 1000
-  for (let from = 0; from < 200_000; from += PAGE) {
+  for (let from = 0; from < 500_000; from += PAGE) {
     const { data, error } = await supabase
       .from('series_datos')
       .select('variable_id,fecha,valor')
+      .order('variable_id').order('fecha')
       .range(from, from + PAGE - 1)
     if (error) throw new Error(error.message)
     if (!data || data.length === 0) break

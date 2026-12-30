@@ -43,7 +43,9 @@ async function leerTodo<T>(tabla: string, cols: string, filtros: Filtro[], orden
       else if (op === 'gte') q = q.gte(c, v as string)
       else q = q.lte(c, v as string)
     }
-    const { data, error } = await q.order(orden, { ascending: true }).range(off, off + PAGE - 1)
+    q = q.order(orden, { ascending: true })
+    if (cols.includes('categoria_id') && orden !== 'categoria_id') q = q.order('categoria_id', { ascending: true })   // orden único entre páginas
+    const { data, error } = await q.range(off, off + PAGE - 1)
     if (error) throw new Error(`${tabla}: ${error.message}`)
     if (!data?.length) break
     out.push(...(data as T[]))

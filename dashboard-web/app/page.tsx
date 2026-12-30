@@ -7,6 +7,7 @@ import DepositosPrestamos from '@/components/tabs/DepositosPrestamos'
 import Tasas from '@/components/tabs/Tasas'
 import TipoCambio from '@/components/tabs/TipoCambio'
 import SectorElectrico from '@/components/tabs/SectorElectrico'
+import Fiscal from '@/components/tabs/Fiscal'
 import Personalizado from '@/components/tabs/Personalizado'
 import Sintesis from '@/components/tabs/Sintesis'
 import Sentimiento from '@/components/tabs/Sentimiento'
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'tasas',                label: 'Tasas' },
   { id: 'tipo-cambio',          label: 'Tipo de Cambio' },
   { id: 'sector-electrico',     label: 'Sector Eléctrico' },
+  { id: 'fiscal',               label: 'Fiscal' },
   { id: 'sentimiento',          label: 'Sentimiento de Prensa' },
   { id: 'laboratorio',          label: 'Laboratorio de Pronósticos' },
   { id: 'personalizado',        label: 'Personalizado' },
@@ -69,6 +71,7 @@ export default function Home() {
         {mounted && active === 'tasas'               && <Tasas />}
         {mounted && active === 'tipo-cambio'         && <TipoCambio />}
         {mounted && active === 'sector-electrico'    && <SectorElectrico />}
+        {mounted && active === 'fiscal'              && <Fiscal />}
         {mounted && active === 'sentimiento'         && <Sentimiento />}
         {mounted && active === 'laboratorio'         && <Laboratorio />}
         {mounted && active === 'personalizado'       && <Personalizado />}
@@ -78,7 +81,7 @@ export default function Home() {
       <footer className="bg-white border-t border-[#D1D9E0] mt-auto">
         <div className="max-w-screen-2xl mx-auto px-6 py-3 flex items-center justify-between">
           <p className="text-[10px] text-[#9CA3AF]">
-            Fuentes: BCRD · DGII · DGAPF · MEM · FRED · Yahoo Finance · Banco Mundial · Google News
+            Fuentes: BCRD · Hacienda · DGII · DGAPF · MEM · FRED · Yahoo Finance · Banco Mundial · Google News
           </p>
           <p className="text-[10px] text-[#9CA3AF]">
             Actualización automática vía GitHub Actions

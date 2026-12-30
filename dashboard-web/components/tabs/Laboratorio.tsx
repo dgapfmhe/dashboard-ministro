@@ -15,6 +15,7 @@ import {
   type Payload, type Resultado, type ResultadoModelo, type Metricas, type FuenteSent,
   type PredOficial, type PredMetrica,
 } from '@/lib/laboratorio'
+import { OBJETIVOS_LAB } from '@/lib/objetivosLab'
 import { CATALOGO, FICHA, NOMBRE_FAMILIA, ETIQUETA_PROP, specPorDefecto, type Param, type Familia } from '@/lib/modelosCatalogo'
 import {
   JUICIO_VACIO, NOMBRE_MODO, NOMBRE_RIESGO, aplicarJuicio, cargarJuicio, guardarJuicio,
@@ -62,6 +63,8 @@ const NOMBRE_DUMMY: Record<Dummy['tipo'], string> = {
 
 const f3 = (v: number | null | undefined, d = 3) => (v == null || !isFinite(v) ? '—' : v.toFixed(d))
 const pct = (v: number | null | undefined) => (v == null || !isFinite(v) ? '—' : `${Math.round(v * 100)}%`)
+
+const GRUPOS_OBJETIVO = [...new Set(OBJETIVOS_LAB.map(o => o.grupo))]
 
 export default function Laboratorio() {
   const motor = useMotorPython()
@@ -122,6 +125,12 @@ export default function Laboratorio() {
   }, [])
 
   const varObj = catalogo.find(v => v.id === objetivo)
+  const objLab = OBJETIVOS_LAB.find(o => o.id === objetivo)
+  const elegirObjetivo = (id: string) => {
+    const o = OBJETIVOS_LAB.find(x => x.id === id)
+    setObjetivo(id)
+    if (o) { setTransf(o.transf); setAgreg(o.agreg) }
+  }
   const grupos = useMemo(() => {
     const g: Record<string, CatalogVariable[]> = {}
     for (const v of catalogo) if (v.frecuencia !== 'anual') (g[v.modulo] ??= []).push(v)
@@ -180,7 +189,7 @@ export default function Laboratorio() {
     ...otras.map(o => ({ id: o.id, nombre: o.nombre, detalle: `${NOMBRE_TRANSF[o.transformacion]}, rezago t-${o.rezago}${o.estandarizar ? ', estandarizada' : ''}` })),
   ]
   const contexto: Contexto = {
-    variable: varObj?.nombre ?? objetivo, transformacion: NOMBRE_TRANSF[transf], frecuencia: freq === 'M' ? 'mensual' : 'trimestral',
+    variable: objLab?.nombre ?? varObj?.nombre ?? objetivo, transformacion: NOMBRE_TRANSF[transf], frecuencia: freq === 'M' ? 'mensual' : 'trimestral',
     desde,
     exogenas: exogLista.map(e => ({ nombre: e.nombre, detalle: e.detalle + (escenarios[e.id] && escenarios[e.id].tipo !== 'persistencia' ? `; escenario ${escenarios[e.id].tipo}: ${escenarios[e.id].valores}` : '') })),
     dummies: [...(estacionales ? ['estacionales'] : []), ...dums.map(d => `${d.nombre} (${d.tipo}${d.desde ? ' ' + d.desde : ''}${d.hasta ? '→' + d.hasta : ''})`)],
@@ -195,14 +204,14 @@ export default function Laboratorio() {
       {/* ═════════════ PANEL DE CONFIGURACIÓN ═════════════ */}
       <div className="bg-white rounded-xl border border-[#D1D9E0] p-4 space-y-4 text-[11px] xl:sticky xl:top-16 xl:max-h-[calc(100vh-5rem)] xl:overflow-y-auto">
         <Seccion titulo="1 · Variable a pronosticar">
-          <select value={objetivo} onChange={e => setObjetivo(e.target.value)} className={inp + ' w-full'}>
-            {catalogo.length === 0 && <option value={objetivo}>{objetivo}</option>}
-            {Object.entries(grupos).map(([mod, vs]) => (
-              <optgroup key={mod} label={mod}>
-                {vs.map(v => <option key={v.id} value={v.id}>{v.nombre} ({v.frecuencia})</option>)}
+          <select value={objetivo} onChange={e => elegirObjetivo(e.target.value)} className={inp + ' w-full'}>
+            {GRUPOS_OBJETIVO.map(g => (
+              <optgroup key={g} label={g}>
+                {OBJETIVOS_LAB.filter(o => o.grupo === g).map(o => <option key={o.id} value={o.id}>{o.nombre}</option>)}
               </optgroup>
             ))}
           </select>
+          <p className="text-[10px] text-[#9CA3AF]">Solo variables con vínculo razonable con las noticias. Al elegir una se ajustan la transformación y la agregación; puedes cambiarlas.</p>
           <div className="grid grid-cols-2 gap-2">
             <Campo label="Transformación"><select value={transf} onChange={e => setTransf(e.target.value as Transformacion)} className={inp}>{transfOpts}</select></Campo>
             <Campo label="Frecuencia de trabajo">

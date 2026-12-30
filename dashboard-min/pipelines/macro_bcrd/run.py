@@ -76,6 +76,17 @@ def etapa_externos() -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
+def etapa_fiscal() -> pd.DataFrame:
+    """Estado de Operaciones mensual (Hacienda). Si falla, el resto del pipeline sigue."""
+    log.info("— Etapa fiscal (Hacienda EO) —")
+    from pipelines.forecasting.hacienda_eo import descargar_eo
+    try:
+        return descargar_eo()
+    except Exception as e:  # noqa: BLE001
+        log.warning("EO Hacienda falló (se conservan los datos anteriores): %s", e)
+        return pd.DataFrame()
+
+
 def etapa_derivadas(df_directas: pd.DataFrame, derivadas: list[dict]) -> pd.DataFrame:
     """Calcula las variables derivadas a partir de las directas ya cargadas."""
     if df_directas.empty or not derivadas:
@@ -139,6 +150,7 @@ def run(
     frames = [etapa_bcrd()]
     if not solo_bcrd:
         frames.append(etapa_externos())
+        frames.append(etapa_fiscal())
     df_directas = pd.concat([f for f in frames if not f.empty], ignore_index=True) \
         if any(not f.empty for f in frames) else pd.DataFrame()
 

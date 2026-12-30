@@ -48,7 +48,11 @@ def _todo(sb, tabla: str, cols: str, filtros: list[tuple], en: tuple | None = No
             q = q.eq(c, v)
         if en:
             q = q.in_(en[0], en[1])
-        d = q.order("fecha").range(off, off + 999).execute().data or []
+        # orden único: con varias categorías por fecha, ordenar solo por fecha repite o pierde filas entre páginas
+        q = q.order("fecha")
+        if "categoria_id" in cols:
+            q = q.order("categoria_id")
+        d = q.range(off, off + 999).execute().data or []
         out += d
         if len(d) < 1000:
             break
